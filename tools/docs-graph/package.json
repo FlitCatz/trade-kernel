@@ -1,0 +1,8 @@
+{
+  "name": "trade-kernel-docs-graph",
+  "private": true,
+  "engines": { "node": ">=22.9.0" },
+  "dependencies": {
+    "@lat.md/core": "0.1.6"
+  }
+}

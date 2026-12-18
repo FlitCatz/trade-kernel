@@ -4,12 +4,15 @@ SHELL := /bin/bash
 BIN_DIR := bin
 SERVICES := api-server strategy-worker realtime-watcher messenger-bot
 
+# 문서 검사에는 애플리케이션 환경변수를 불러오지 않는다.
+ifeq (,$(filter docs-check check,$(MAKECMDGOALS)))
 ifneq (,$(wildcard .env))
 	include .env
 	export
 endif
+endif
 
-.PHONY: help tidy vet test test-cover build clean up down restart ps logs psql health validate-playbook
+.PHONY: help tidy vet test docs-check check test-cover build clean up down restart ps logs psql health validate-playbook
 
 help: ## 사용 가능한 명령어 목록 출력
 	@grep -E '^[a-zA-Z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | \
@@ -23,6 +26,11 @@ vet: ## 정적 분석 실행
 
 test: ## 전체 단위 테스트 실행 (race detector 포함)
 	go test -v -race ./...
+
+docs-check: ## 문서 지도와 참조 검사
+	tools/docs-graph/node_modules/.bin/lat-core check -- lat.md
+
+check: vet test docs-check ## Go 정적 분석, 단위 테스트와 문서 검사
 
 test-cover: ## 커버리지 포함 단위 테스트 실행
 	go test -race -coverprofile=coverage.out ./...
