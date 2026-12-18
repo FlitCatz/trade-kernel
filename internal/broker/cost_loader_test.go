@@ -79,8 +79,7 @@ func TestParseCostProfile_ValidationErrors(t *testing.T) {
 		{
 			name: "후행_중복_JSON_데이터_차단",
 			mutate: func(s string) string {
-				return s + "
-{}"
+				return s + "\n{}"
 			},
 			wantErrSubstr: "trailing data",
 		},
@@ -122,8 +121,7 @@ func TestParseCostProfile_ValidationErrors(t *testing.T) {
 		{
 			name: "필수_KRX_세율_ETF_누락_차단",
 			mutate: func(s string) string {
-				return strings.Replace(s, `"KOSDAQ": "0.0020",`+"
-"+`      "ETF": "0.0000"`, `"KOSDAQ": "0.0020"`, 1)
+				return strings.Replace(s, `"KOSDAQ": "0.0020",`+"\n"+`      "ETF": "0.0000"`, `"KOSDAQ": "0.0020"`, 1)
 			},
 			wantErrSubstr: "missing required KRX.sell_tax_rates.ETF",
 		},

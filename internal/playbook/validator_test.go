@@ -67,9 +67,7 @@ func TestParseYAML_StrictKnownFields(t *testing.T) {
 	})
 
 	t.Run("미정의_필드_오타_즉시_거부", func(t *testing.T) {
-		badYAML := validShortYAML + "
-unknown_hallucinated_key: true
-"
+		badYAML := validShortYAML + "\nunknown_hallucinated_key: true\n"
 		if _, err := ParseYAML([]byte(badYAML)); err == nil {
 			t.Fatalf("expected error for unknown YAML field, got nil")
 		}
