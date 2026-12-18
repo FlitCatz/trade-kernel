@@ -1,3 +1,11 @@
+**/.git
+**/.env
+**/.env.*
+!.env.example
+**/secrets/
+**/*.pem
+**/*.key
+
 .codegraph/
 tools/docs-graph/node_modules/
 lat.md/.cache/
