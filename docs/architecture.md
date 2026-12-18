@@ -1,64 +1,39 @@
-# Architecture
+# 실행 구조와 API
 
-`trade-kernel`은 KRX(국내)와 US(미국) 시장을 통합 지원하는 개인용 AI 주식 자동 매매 시스템입니다. 코드베이스는 단일 Go 모노레포(모듈러 모놀리스)로 유지하되, 실행 시점에는 장애 격리 수준에 따라 **4개의 독립 프로세스**로 분리합니다.
+KRX와 미국(NYSE·NASDAQ) 주식의 단기 스윙(`short`)과 중장기 전략(`mid_long`)을 한 Go 모듈에서 다룹니다. AI가 구조화한 판단은 주문이 아닙니다. 위험 검사, 체결 정산, 독립 손절은 [Go 도메인 규칙](domain-rules.md)을 따릅니다.
 
-## 1. 핵심 설계 원칙
+## 네 진입점과 실제 연결
 
-1. **확률적 판단과 결정론적 통제의 분리:** LLM은 `soft_rubric` 기반 정성 평가와 노하우 구조화만 수행합니다. 비중·한도·쿨다운·가격 괴리율·손절선·원장 정산은 모두 Go 코드와 PostgreSQL 트랜잭션으로 강제합니다.
-2. **장애 격리 최우선:** 뉴스 수집 지연, 외부 데이터 API 429, LLM 타임아웃이 발생하더라도 보유 포지션의 실시간 손절 감시(`realtime-watcher`)는 중단되지 않아야 합니다.
-3. **단일 쓰기 진입점과 멱등성:** 사용자 승인, 거절, Kill Switch 제어 등 상태 변경은 `api-server`를 단일 진입점으로 통일하며, `orders.proposal_id` UNIQUE 제약과 상태 전이 조건(`WHERE approval_status = 'pending'`)으로 중복 주문을 차단합니다.
-4. **동일 브로커 인터페이스:** `PaperBroker`와 추후 구현할 `LiveBroker`(KIS/키움)가 동일한 `broker.Broker` 인터페이스를 구현하여, 전략 코드 수정 없이 모드(`paper`/`live`)를 전환합니다.
+| 진입점 | 현재 연결 | 입력이 있어야 실행되는 처리 |
+| --- | --- | --- |
+| [api-server](../cmd/api-server/main.go) | HTTP, DB, `PaperBroker`, 고정 호가 | 기존 제안 승인·거절, 키가 있으면 AI 초안 생성 |
+| [strategy-worker](../cmd/strategy-worker/main.go) | 5분 주기 전략 검사, 빈 `stubScreener` | 후보가 있어야 필터·AI 판단·위험 검사·제안 저장 |
+| [realtime-watcher](../cmd/realtime-watcher/main.go) | 10초 주기 포지션 동기화, 시세 없는 `noopFeed`, `PaperBroker` | 시세가 들어와야 고점 갱신·긴급 매도 |
+| [messenger-bot](../cmd/messenger-bot/main.go) | Telegram Long Polling, DB, 내부 HTTP 클라이언트 | 봇 토큰·사용자·채팅 설정이 필요하며 승인·거절·중단 명령은 API에 위임 |
 
----
+[전략 워커](../internal/strategy/worker.go)는 주말을 제외하고 `Asia/Seoul`과 `America/New_York` 현지 시간으로 장을 판별합니다. 미국은 설정에 따라 장전·장후도 포함합니다. 거래소 휴장일 달력은 사용하지 않습니다. 후보가 있으면 `MatchUniverse`와 진입 필터를 거쳐 평가합니다. `LLM_API_KEY`가 없으면 대체 평가기가 `HOLD`를 반환합니다. 평가에 성공하면 `ai_decisions`에 저장하고, 확신도와 수량 조건을 만족한 매수·매도만 위험 검사를 거쳐 제안합니다.
 
-## 2. 4개 실행 프로세스 구성
+[봇](../internal/bot/bot.go)은 `AllowedUserID`로 발신자를 확인합니다. 제안 알림의 승인·거절 버튼과 `/kill`·`/resume` 명령을 처리합니다. 전략·감시 워커의 하트비트 주기는 30초입니다. 봇은 30초마다 90초보다 오래된 하트비트 행을 확인하며 같은 워커의 재알림 간격은 5분입니다. 하트비트는 시세 수신을 증명하지 않습니다.
 
-| 프로세스               | 진입점                 | 주요 역할                                                                                                                    | 격리 및 보안 포인트                                                                                    |
-| :--------------------- | :--------------------- | :--------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------- |
-| **`api-server`**       | `cmd/api-server`       | Playbook 검증, 노하우 추출, Kill Switch 제어, 제안서 승인/거절 및 체결·원장 정산                                             | `127.0.0.1:8080`(또는 Tailscale IP) 바인딩, Bearer 토큰 인증                                           |
-| **`strategy-worker`**  | `cmd/strategy-worker`  | KRX/US 타임존·장 시간 판별, 1차 수치 스크리닝, AI 평가, `ai_decisions` 저장, `order_proposals` + `outbox_events` 생성        | `time/tzdata` 내장(distroless 서머타임 대응), 30초 하트비트                                            |
-| **`realtime-watcher`** | `cmd/realtime-watcher` | 보유 포지션 `stop_loss_price`·`trailing_stop_pct` 실시간 감시, 고점(`high_watermark`) DB 갱신, 조건 도달 시 즉시 시장가 청산 | AI·뉴스 패키지 의존성 완전 제거, 포지션별 `inFlight` 중복 청산 잠금, 30초 하트비트                     |
-| **`messenger-bot`**    | `cmd/messenger-bot`    | Telegram Long Polling 수신, `outbox_events` 알림 발송, 인라인 버튼(`[승인]/[거절]`) 및 `/kill`·`/resume` 처리, 워치독 경보   | 외부 인바운드 포트 개방 없음, `AllowedUserID` 화이트리스트 외 전면 폐기, 쓰기 작업은 `api-server` 위임 |
+## HTTP 경계
 
----
+[서버](../internal/api/server.go)의 `GET /healthz`는 인증하지 않습니다. 다섯 POST 경로는 `CORE_API_BEARER_TOKEN`이 비어 있으면 인증을 건너뜁니다. 설정하면 `Authorization` 값에서 `Bearer ` 접두사를 제거한 뒤 토큰을 비교합니다. 접두사 자체를 강제하지는 않습니다.
 
-## 3. 데이터 흐름
+| 메서드와 경로 | 처리 |
+| --- | --- |
+| `GET /healthz` | DB Ping 실패 시 503 |
+| `POST /playbooks/validate` | YAML 파싱과 Gap Check, 활성화 차단 시 422 |
+| `POST /strategies/ingest` | 원문에서 초안·추출 보고서·검증 결과 반환. AI 키 미설정 시 503 |
+| `POST /controls/kill-switch` | 전역·시장·전략별 중단 상태 설정 |
+| `POST /proposals/{id}/approve` | 모드별 브로커 확인, 호가 조회, 위험 재검사, 승인 전이, 주문 제출과 정산 |
+| `POST /proposals/{id}/reject` | 대기 중인 제안 거절 |
 
-### 3.1 매매 제안 및 승인 실행 흐름
+[Compose](../docker-compose.yml)의 호스트 공개 범위는 `127.0.0.1:8080`입니다. 컨테이너 내부와 Go 기본 수신 주소는 `:8080`입니다. 직접 실행할 때는 `API_LISTEN_ADDR`와 접근 제어를 따로 확인하세요. [Dockerfile](../Dockerfile)은 다단계 빌드 후 distroless nonroot 이미지에 실행 파일만 복사합니다.
 
-1. `strategy-worker`가 정규장 여부를 판별하고 `Screener`에서 후보 종목을 수집합니다.
-2. `MatchUniverse`와 `EvaluateFilterGroup`으로 1차 정량 필터링을 수행합니다(AI 비용 0).
-3. 통과 종목만 `ai.Client.Evaluate`를 호출하고, 결과(`BUY`/`SELL`/`HOLD`)와 무관하게 `ai_decisions`에 영구 기록합니다.
-4. 확신도 기준을 충족한 `BUY`/`SELL` 신호는 `risk.Checker` 1차 검증을 통과한 뒤 단일 트랜잭션으로 `order_proposals`와 `outbox_events(proposal_created)`에 저장됩니다.
-5. `messenger-bot`이 `outbox_events`(`FOR UPDATE SKIP LOCKED`)를 폴링해 Telegram 인라인 버튼 메시지를 발송합니다.
-6. 사용자가 `[승인]`을 누르면 `messenger-bot`이 `api-server`(`POST /proposals/{id}/approve`)를 호출합니다.
-7. `api-server`는 **최신 호가 재조회 → `risk.Checker` 2차 재검증(TTL·가격 괴리율 포함) → `pending → approved` 원자적 전이 → `orders` 생성 → `broker.SubmitOrder` → `ledger.SettleFill`** 순서로 체결을 확정합니다.
+## PostgreSQL 17과 저장 경계
 
-### 3.2 독립 손절 · 트레일링 스탑 흐름
+Compose는 새 데이터 디렉터리를 초기화할 때 [001_init.sql](../db/migrations/001_init.sql)과 [002_positions_avg_fx.sql](../db/migrations/002_positions_avg_fx.sql)을 순서대로 적용합니다. 두 번째 파일은 `positions.avg_fx_rate`를 추가합니다.
 
-1. `realtime-watcher`는 10초마다 `stop_loss_price` 또는 `trailing_stop_pct`가 설정된 보유 포지션을 DB에서 동기화합니다.
-2. 실시간 시세 수신 시 `EvaluateExit`을 실행해 신고가 돌파 시 `high_watermark`를 DB에 갱신합니다.
-3. 손절가 또는 트레일링 스탑 도달 시 `inFlight` 잠금을 획득한 뒤 Kill Switch와 AI 승인을 거치지 않고 즉시 `MARKET` 매도 주문을 실행하고 `ledger.SettleFill`로 정산합니다.
-
-### 3.3 워치독(Heartbeat) 감시
-
-- `strategy-worker`와 `realtime-watcher`는 30초마다 `worker_heartbeats`를 갱신합니다.
-- `messenger-bot`은 30초마다 `last_seen_at < now() - 90초`인 워커를 조회해 긴급 경보를 발송합니다(동일 워커 재알림 쿨다운 5분).
-
----
-
-## 4. 데이터베이스 스키마 요약 (PostgreSQL 17)
-
-- **전략 관리:** `strategies`, `strategy_versions` (`playbook_json`, `status`: `draft|paper|canary|live|archived`)
-- **가상 원장 격리:** `virtual_accounts` (`UNIQUE(strategy_version_id, mode, currency)`), `positions` (`stop_loss_price`, `trailing_stop_pct`, `high_watermark`, `avg_fx_rate`)
-- **감사·주문·체결:** `ai_decisions`, `order_proposals`, `orders` (`proposal_id` UNIQUE), `fills` (`fee`, `tax`, `reg_fee`, `slippage_bps`, `fx_rate`)
-- **통제·이벤트:** `system_controls` (`global|market|strategy`), `worker_heartbeats`, `outbox_events` (미처리 부분 인덱스)
-- 모든 금액·수량·단가·환율은 `NUMERIC` 타입을 사용하며, `pgxpool` 연결 시 `pgx-shopspring-decimal` 코덱을 등록해 `decimal.Decimal`과 오차 없이 매핑합니다.
-
----
-
-## 5. 배포 및 보안 경계
-
-- **컨테이너:** 단일 멀티스테이지 `Dockerfile` + `gcr.io/distroless/static-debian12:nonroot`로 4개 바이너리를 빌드합니다.
-- **네트워크:** 외부 인터넷에 어떤 포트도 열지 않습니다. `api-server`는 `127.0.0.1:8080` 또는 사설 VPN(Tailscale) 인터페이스에만 바인딩하고, Telegram은 Long Polling 아웃바운드 연결만 사용합니다.
-- **시크릿·데이터 보호:** 모든 API 키와 DB 비밀번호는 `.env`(Git 추적 제외)로 주입하며, LLM 호출 시 `store: false`를 기본 설정합니다.
+- `strategies`와 `strategy_versions`에는 전략과 버전별 `playbook_json`·상태를 둡니다. `virtual_accounts`는 버전·모드·통화 조합을 유일하게 유지합니다. `positions`는 계좌·시장·종목별 보유량과 감시 기준을 담습니다.
+- `ai_decisions` 저장 뒤 `order_proposals`와 `outbox_events`를 함께 커밋합니다. 승인 상태 변경과 `orders` 생성은 별도입니다. 체결 시 `fills`와 원장 갱신은 [정산 트랜잭션](domain-rules.md)으로 묶습니다.
+- `system_controls`는 중단 상태, `worker_heartbeats`는 워커의 최근 보고, `outbox_events`는 발송할 이벤트를 보관합니다. DB 저장과 Telegram 전송은 별개입니다.

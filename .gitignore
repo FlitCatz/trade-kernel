@@ -31,3 +31,8 @@ Thumbs.db
 *.swo
 .vscode/
 .idea/
+
+# 작업 폴더별 색인과 문서 검사기
+/.codegraph/
+/tools/docs-graph/node_modules/
+/lat.md/.cache/

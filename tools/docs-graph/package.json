@@ -1,0 +1,15 @@
+{
+  "name": "trade-kernel-docs-graph",
+  "private": true,
+  "engines": { "node": ">=22.12.0" },
+  "dependencies": {
+    "@lat.md/core": "0.1.6"
+  },
+  "overrides": {
+    "@lat.md/core": {
+      "toml": "5.0.1",
+      "minimatch": "11.0.17",
+      "katex": "0.19.1"
+    }
+  }
+}
