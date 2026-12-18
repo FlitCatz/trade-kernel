@@ -1,0 +1,79 @@
+schema_version: "1.0"
+
+meta:
+  strategy_id: "us_earnings_swing_01"
+  version: 1
+  name: "미국 실적 서프라이즈 눌림목 스윙"
+  source_ref: "internal-sample"
+  horizon: "short"
+  markets: ["US"]
+  lifecycle_status: "paper"
+
+schedule:
+  trigger_type: "hybrid"
+  timezone: "America/New_York"
+  sessions: ["regular"]
+  cron_expr: "*/30 9-15 * * 1-5"
+  event_triggers: ["earnings_release"]
+
+universe:
+  min_market_cap:
+    US: 2000000000
+  min_avg_daily_value_20d:
+    US: 20000000
+  exclude_flags: ["halted", "delisting_warning", "spac", "otc", "etf"]
+  allowed_sectors: []
+
+hard_filters:
+  entry:
+    logic: "AND"
+    conditions:
+      - indicator: "eps_surprise_pct"
+        operator: "gte"
+        value: 10.0
+      - indicator: "close_vs_ma20_pct"
+        operator: "between"
+        value: [-3.0, 2.0]
+      - indicator: "volume_ratio_20d"
+        operator: "gte"
+        value: 1.5
+  exit:
+    logic: "OR"
+    conditions:
+      - indicator: "close_vs_ma20_pct"
+        operator: "lt"
+        value: -5.0
+
+soft_rubric:
+  model_tier: "fast"
+  required_data: ["sec_edgar_8k", "recent_news_7d", "earnings_summary"]
+  min_confidence_to_act: 75
+  criteria:
+    - key: "guidance_quality"
+      weight: 40
+      instruction: "향후 분기 가이던스가 시장 컨센서스 대비 상향되었는지 평가"
+    - key: "catalyst_sustainability"
+      weight: 35
+      instruction: "일회성 이익이 아닌 본업 매출 성장 기반 서프라이즈인지 평가"
+    - key: "negative_risk_check"
+      weight: 25
+      instruction: "8-K 공시 기준 유상증자, 소송, 주요 경영진 이탈 등 악재 부재 확인"
+  prompt_notes: "실적 발표 직후 과도한 갭상승 추격 매수는 지양하고 조정 구간 진입을 우선한다."
+
+risk_and_sizing:
+  max_position_pct: 10.0
+  max_concurrent_positions: 5
+  stop_loss_pct: -6.0
+  trailing_stop_pct: 4.0
+  take_profit_pct: 15.0
+  max_holding_days: 15
+  cooldown_hours: 48
+  max_price_deviation_pct: 1.5
+
+execution:
+  order_type: "limit"
+  approval_mode: "auto_paper"
+  proposal_ttl_minutes: 10
+  paper_simulation:
+    slippage_bps: 30
+    apply_broker_fee_and_tax: true

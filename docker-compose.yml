@@ -1,0 +1,99 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ai_trader
+      POSTGRES_USER: trader
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      TZ: UTC
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./db/migrations:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trader -d ai_trader"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api-server:
+    build:
+      context: .
+      args:
+        BUILD_TARGET: api-server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://trader:${POSTGRES_PASSWORD}@postgres:5432/ai_trader?sslmode=disable
+      API_LISTEN_ADDR: ":8080"
+      CORE_API_BEARER_TOKEN: ${CORE_API_BEARER_TOKEN}
+      COST_PROFILE_PATH: /config/cost_profiles.json
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-}
+      LLM_REASONING_MODEL: ${LLM_REASONING_MODEL:-}
+    volumes:
+      - ./config:/config:ro
+    ports:
+      # 외부 인터넷 노출 차단: 로컬호스트(또는 Tailscale IP)에만 바인딩
+      - "127.0.0.1:8080:8080"
+
+  strategy-worker:
+    build:
+      context: .
+      args:
+        BUILD_TARGET: strategy-worker
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://trader:${POSTGRES_PASSWORD}@postgres:5432/ai_trader?sslmode=disable
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_FAST_MODEL: ${LLM_FAST_MODEL:-}
+      LLM_FAST_INPUT_PER_1M: ${LLM_FAST_INPUT_PER_1M:-0}
+      LLM_FAST_OUTPUT_PER_1M: ${LLM_FAST_OUTPUT_PER_1M:-0}
+      LLM_REASONING_MODEL: ${LLM_REASONING_MODEL:-}
+      LLM_REASONING_INPUT_PER_1M: ${LLM_REASONING_INPUT_PER_1M:-0}
+      LLM_REASONING_OUTPUT_PER_1M: ${LLM_REASONING_OUTPUT_PER_1M:-0}
+
+  realtime-watcher:
+    build:
+      context: .
+      args:
+        BUILD_TARGET: realtime-watcher
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://trader:${POSTGRES_PASSWORD}@postgres:5432/ai_trader?sslmode=disable
+      COST_PROFILE_PATH: /config/cost_profiles.json
+    volumes:
+      - ./config:/config:ro
+
+  messenger-bot:
+    build:
+      context: .
+      args:
+        BUILD_TARGET: messenger-bot
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api-server:
+        condition: service_started
+    environment:
+      DATABASE_URL: postgres://trader:${POSTGRES_PASSWORD}@postgres:5432/ai_trader?sslmode=disable
+      CORE_API_BASE_URL: http://api-server:8080
+      CORE_API_BEARER_TOKEN: ${CORE_API_BEARER_TOKEN}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN}
+      TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID}
+      TELEGRAM_ALERT_CHAT_ID: ${TELEGRAM_ALERT_CHAT_ID}
+      WEB_BASE_URL: ${WEB_BASE_URL:-}
+
+volumes:
+  pg_data:

@@ -1,0 +1,23 @@
+{
+  "effective_from": "2026-04-04",
+  "KRX": {
+    "currency": "KRW",
+    "rounding": "FLOOR_INT",
+    "broker_fee_rate": "0.00015",
+    "sell_tax_rates": {
+      "KOSPI": "0.0020",
+      "KOSDAQ": "0.0020",
+      "ETF": "0.0000"
+    }
+  },
+  "US": {
+    "currency": "USD",
+    "rounding": "CEIL_CENT",
+    "broker_fee_rate": "0.0007",
+    "min_broker_fee": "0.00",
+    "sec_fee_per_million": "20.60",
+    "taf_per_share": "0.000195",
+    "taf_cap_per_trade": "9.79",
+    "fx_spread_rate": "0.0010"
+  }
+}

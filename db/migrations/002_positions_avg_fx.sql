@@ -1,0 +1,2 @@
+ALTER TABLE positions
+    ADD COLUMN avg_fx_rate NUMERIC(14, 6) NOT NULL DEFAULT 1;

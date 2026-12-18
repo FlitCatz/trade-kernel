@@ -1,0 +1,33 @@
+# 시크릿 및 환경변수 (.env.example만 추적)
+.env
+.env.*
+!.env.example
+secrets/
+*.pem
+*.key
+
+# Go 빌드 산출물 및 테스트 커버리지
+bin/
+*.exe
+*.test
+coverage.out
+
+# 모바일 웹 (SvelteKit / Node)
+web/node_modules/
+web/.svelte-kit/
+web/build/
+web/.env
+
+# 로컬 데이터 및 로그
+pg_data/
+*.log
+*.db
+*.sqlite
+
+# OS 및 에디터 임시 파일
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+.idea/
