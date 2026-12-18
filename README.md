@@ -37,15 +37,16 @@ tools/docs-graph/node_modules/.bin/lat-core refs --scope md 'exits#손절 조건
 CodeGraph 1.6.7을 사용할 때 복제본이나 작업 트리마다 독립적으로 색인을 만듭니다. 다른 폴더에서 색인을 복사하지 마세요. `.codegraph/`가 없을 때만 초기화합니다. `CODEGRAPH_NO_WATCH=1`과 `init -y`를 함께 쓰면 공유 Git 훅을 설치할 수 있으므로 초기화에서 해당 변수를 제거합니다.
 
 ```sh
+export CODEGRAPH_TELEMETRY=0
 if [ ! -e .codegraph ]; then
-  env -u CODEGRAPH_NO_WATCH CODEGRAPH_TELEMETRY=0 CODEGRAPH_NO_DOWNLOAD=1 codegraph init --local-only -y .
+  env -u CODEGRAPH_NO_WATCH CODEGRAPH_NO_DOWNLOAD=1 codegraph init --local-only -y .
 fi
 codegraph sync .
 codegraph explore EvaluateExit
 codegraph explore SettleFill
 ```
 
-공유 훅이나 상주 서비스에 의존하지 않습니다. 기존 색인도 첫 검색 전과 코드 수정 후 `codegraph sync .`로 갱신하세요. `EvaluateExit` 호출부에서 시세를 거슬러 올라가 [감시 진입점](cmd/realtime-watcher/main.go)의 `noopFeed`까지 확인하세요.
+새 셸에서도 첫 줄을 먼저 실행해 초기화·동기화·검색의 사용 통계 전송을 끄세요. 공유 훅이나 상주 서비스에 의존하지 않습니다. 기존 색인도 첫 검색 전과 코드 수정 후 `codegraph sync .`로 갱신하세요. `EvaluateExit` 호출부에서 시세를 거슬러 올라가 [감시 진입점](cmd/realtime-watcher/main.go)의 `noopFeed`까지 확인하세요.
 
 ## 서비스 실행 전 확인
 
