@@ -14,7 +14,7 @@ KRX·미국 주식 전략을 검토하는 Go MVP입니다. AI는 전략 초안�
 
 [go.mod](go.mod)는 Go 1.25.0을 지정합니다. 기존 `make vet`와 `make test`(race 검사 포함)는 Node.js 없이 실행합니다. 아래 명령은 모두 저장소 루트에서 실행하며 서비스 기동이나 `.env` 준비가 필요 없습니다.
 
-문서 검사에는 Node.js 22 이상을 사용하세요(잠긴 간접 의존성 때문에 22 계열은 22.9.0 이상). 전역 `lat` 대신 [로컬 의존성](tools/docs-graph/package.json) `@lat.md/core` 0.1.6을 설치합니다.
+문서 검사에는 Node.js 22 이상을 사용하세요(잠긴 간접 의존성 때문에 22 계열은 22.12.0 이상). 전역 `lat` 대신 [로컬 의존성](tools/docs-graph/package.json) `@lat.md/core` 0.1.6을 설치합니다.
 
 ```sh
 npm ci --ignore-scripts --prefix tools/docs-graph
